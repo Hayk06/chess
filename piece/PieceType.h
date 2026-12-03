@@ -22,9 +22,23 @@ enum class PieceType {
 };
 
 
+inline constexpr char pieceLetters[] = ".PNBRQK";
+
+inline char letterFor(const PieceType type) {
+    return pieceLetters[static_cast<int>(type)];
+}
+
+inline PieceType typeForLetter(const char letter) {
+    for (int i = 0; i <= static_cast<int>(PieceType::KING); ++i) {
+        if (pieceLetters[i] == letter) {
+            return static_cast<PieceType>(i);
+        }
+    }
+    return PieceType::NONE;
+}
+
 inline std::ostream& operator<<(std::ostream& os, PieceType type) {
-    static constexpr char symbols[] = ".PNBRQK";
-    return os << symbols[static_cast<int>(type)];
+    return os << letterFor(type);
 }
 
 inline std::map<PieceType, int> points = {

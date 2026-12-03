@@ -33,9 +33,21 @@ GameView::GameView(QWidget* parent)
 
 }
 
+void GameView::setPreview(const Board* board)
+{
+    preview = board;
+    update();
+}
+
+bool GameView::isPreviewing() const
+{
+    return preview != nullptr;
+}
+
 void GameView::setGame(Game* newGame)
 {
     game = newGame;
+    preview = nullptr;
     flippedView = game && game->getSide().getColor() == Color::BLACK;
     update();
 }
@@ -101,6 +113,11 @@ void GameView::mousePressEvent(QMouseEvent* event)
         return;
     }
 
+    if (preview) {
+        emit previewExited();
+        return;
+    }
+
     if (game) {
         game->clickSquare({ row, col });
         update();
@@ -135,6 +152,7 @@ void GameView::paintEvent(QPaintEvent*)
     const int padding = qMax(2, squareSize / 16);
 
     const Color moverColor = game ? game->selectedColor() : Color::NONE;
+    const Board* shown = game ? (preview ? preview : &game->getBoard()) : nullptr;
 
     for (int row = 0; row < 8; ++row) {
         for (int col = 0; col < 8; ++col) {
@@ -153,13 +171,13 @@ void GameView::paintEvent(QPaintEvent*)
 
             painter.fillRect(square, isLight ? lightColor : darkColor);
 
-            if (game &&
+            if (game && !preview &&
                 game->getCheckedMain().row == boardRow &&
                 game->getCheckedMain().col == boardCol) {
                 painter.fillRect(square, QColor(214, 48, 48, 110));
             }
 
-            if (game &&
+            if (game && !preview &&
                 game->getSelectedSquare().row == boardRow &&
                 game->getSelectedSquare().col == boardCol) {
                 painter.fillRect(square, QColor(246, 246, 105, 130));
@@ -188,10 +206,10 @@ void GameView::paintEvent(QPaintEvent*)
                 continue;
             }
 
-            const Piece* piece = game->getBoard().squares[boardRow][boardCol].piece.get();
+            const Piece* piece = shown->squares[boardRow][boardCol].piece.get();
 
             const std::vector<Position>& targets = game->getTargets();
-            const bool isTarget = std::any_of(
+            const bool isTarget = !preview && std::any_of(
                 targets.begin(), targets.end(),
                 [&](const Position& p) { return p.row == boardRow && p.col == boardCol; }
             );
@@ -246,5 +264,12 @@ void GameView::paintEvent(QPaintEvent*)
             painter.setBrush(isBlackPiece ? QColor("#1c1c1c") : QColor("#fdfdfa"));
             painter.drawPath(path);
         }
+    }
+
+    if (preview) {
+        const int boardPixels = squareSize * 8;
+        painter.setBrush(Qt::NoBrush);
+        painter.setPen(QPen(QColor(70, 110, 170, 200), qMax(2, squareSize / 20)));
+        painter.drawRect(QRect(g.originX, g.originY, boardPixels, boardPixels));
     }
 }

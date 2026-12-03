@@ -6,15 +6,18 @@
 #define CHESS_GAMEPAGE_H
 #include <QElapsedTimer>
 #include <QWidget>
+#include <QKeyEvent>
 #include <memory>
 
 #include "GameView.h"
 #include "MoveList.h"
 #include "PlayerPanel.h"
 #include "../game/Game.h"
+#include "../game/Setup.h"
 #include "../game/Side.h"
 #include "../game/Timer.h"
 
+class QLabel;
 class QPushButton;
 class QTimer;
 
@@ -25,15 +28,22 @@ class GamePage : public QWidget
 public:
     explicit GamePage(QWidget* parent = nullptr);
 
-    void startGame(Side side, Timer timer);
+    void startGame(Side side, Timer timer, Setup setup = Setup::STANDARD);
     void resumeGame(std::unique_ptr<Game> loaded);
 
 signals:
     void rematchRequested();
     void menuRequested();
 
+protected:
+    void keyPressEvent(QKeyEvent* event) override;
+
 private:
     void onBoardChanged();
+    void showPosition(int index);
+    void stepPosition(int delta);
+    void goLive();
+    void updateNavigation();
     void handlePendingPromotion();
     void refreshHistory();
     void refreshPanels();
@@ -47,11 +57,18 @@ private:
     MoveList* moveList{};
     QPushButton* flipButton{};
     QPushButton* saveButton{};
+    QPushButton* startButton{};
+    QPushButton* backButton{};
+    QPushButton* forwardButton{};
+    QPushButton* liveButton{};
+    QLabel* navigationLabel{};
+    int viewIndex = -1;
     QTimer* clockTimer{};
     bool resultShown = false;
 
     Side lastSide{};
     Timer lastTimer = Timer::FIVE;
+    std::string lastBackRank;
     QElapsedTimer sinceTick;
 
     Color topColor = Color::BLACK;

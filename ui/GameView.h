@@ -9,6 +9,7 @@
 
 #include "../board/Position.h"
 
+class Board;
 class Game;
 
 class GameView : public QWidget
@@ -20,12 +21,16 @@ public:
 
     void setGame(Game* game);
 
+    void setPreview(const Board* board);
+    bool isPreviewing() const;
+
     void toggleOrientation();
 
     QSize sizeHint() const override;
 
 signals:
     void boardChanged();
+    void previewExited();
 
 protected:
     void paintEvent(QPaintEvent* event) override;
@@ -43,6 +48,7 @@ private:
     bool squareAt(QPoint pos, int& row, int& col) const;
 
     Game* game{};
+    const Board* preview{};
     bool flippedView = false;
 };
 

@@ -25,8 +25,15 @@ MoveList::MoveList(QWidget* parent)
     table->verticalHeader()->setDefaultSectionSize(22);
     table->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
     table->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    table->setSelectionMode(QAbstractItemView::NoSelection);
+    table->setSelectionMode(QAbstractItemView::SingleSelection);
+    table->setSelectionBehavior(QAbstractItemView::SelectItems);
     table->setFocusPolicy(Qt::NoFocus);
+
+    connect(table, &QTableWidget::cellClicked, this, [this](const int row, const int col) {
+        if (table->item(row, col)) {
+            emit moveSelected(row * 2 + col);
+        }
+    });
 
     layout->addWidget(title);
     layout->addWidget(table, 1);
@@ -40,6 +47,23 @@ QSize MoveList::sizeHint() const
 void MoveList::clear()
 {
     table->setRowCount(0);
+}
+
+void MoveList::highlight(const int index)
+{
+    if (index < 0 || index >= table->rowCount() * 2) {
+        table->clearSelection();
+        table->setCurrentCell(-1, -1);
+        return;
+    }
+
+    const int row = index / 2;
+    const int col = index % 2;
+
+    if (table->item(row, col)) {
+        table->setCurrentCell(row, col);
+        table->scrollToItem(table->item(row, col));
+    }
 }
 
 QString MoveList::describe(const MoveHistory& move)

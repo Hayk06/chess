@@ -68,9 +68,28 @@ GamePage::GamePage(QWidget* parent)
     flipButton = new QPushButton("Flip board");
     saveButton = new QPushButton("Save game");
 
+    startButton   = new QPushButton(QString(QChar(0x25C0)) + QChar(0x25C0));
+    backButton    = new QPushButton(QString(QChar(0x25C0)));
+    forwardButton = new QPushButton(QString(QChar(0x25B6)));
+    liveButton    = new QPushButton(QString(QChar(0x25B6)) + QChar(0x25B6));
+
+    navigationLabel = new QLabel;
+    navigationLabel->setAlignment(Qt::AlignCenter);
+
+    auto* navigation = new QHBoxLayout;
+    navigation->setSpacing(4);
+
+    for (QPushButton* button : { startButton, backButton, forwardButton, liveButton }) {
+        button->setFocusPolicy(Qt::NoFocus);
+        button->setMaximumWidth(44);
+        navigation->addWidget(button);
+    }
+
     auto* sideColumn = new QVBoxLayout;
     sideColumn->setSpacing(8);
     sideColumn->addWidget(moveList, 1);
+    sideColumn->addLayout(navigation);
+    sideColumn->addWidget(navigationLabel);
     sideColumn->addWidget(flipButton);
     sideColumn->addWidget(saveButton);
 
@@ -82,6 +101,19 @@ GamePage::GamePage(QWidget* parent)
 
     connect(saveButton, &QPushButton::clicked, this, &GamePage::onSave);
 
+    connect(startButton, &QPushButton::clicked, this, [this]() { showPosition(0); });
+    connect(backButton, &QPushButton::clicked, this, [this]() { stepPosition(-1); });
+    connect(forwardButton, &QPushButton::clicked, this, [this]() { stepPosition(1); });
+    connect(liveButton, &QPushButton::clicked, this, &GamePage::goLive);
+
+    connect(moveList, &MoveList::moveSelected, this, [this](const int index) {
+        showPosition(index + 1);
+    });
+
+    connect(gameView, &GameView::previewExited, this, &GamePage::goLive);
+
+    setFocusPolicy(Qt::StrongFocus);
+
 
     connect(gameView, &GameView::boardChanged,
             this, &GamePage::onBoardChanged);
@@ -91,9 +123,9 @@ GamePage::GamePage(QWidget* parent)
     connect(clockTimer, &QTimer::timeout, this, &GamePage::onClockTick);
 }
 
-void GamePage::startGame(const Side side, const Timer timer)
+void GamePage::startGame(const Side side, const Timer timer, const Setup setup)
 {
-    resumeGame(std::make_unique<Game>(side, timer, PieceType::KING));
+    resumeGame(std::make_unique<Game>(side, timer, PieceType::KING, setup));
 }
 
 void GamePage::resumeGame(std::unique_ptr<Game> loaded)
@@ -111,11 +143,15 @@ void GamePage::resumeGame(std::unique_ptr<Game> loaded)
 
     lastSide = game->getSide();
     lastTimer = game->getTimer();
+    lastBackRank = game->getBackRank();
     resultShown = false;
+
+    viewIndex = -1;
 
     gameView->setGame(game.get());
     refreshHistory();
     refreshPanels();
+    updateNavigation();
 
     if (game->isTimed() && !game->isOver()) {
         sinceTick.start();
@@ -206,10 +242,80 @@ void GamePage::showResult()
     dialog.exec();
 
     if (dialog.action() == GameOverDialog::Rematch) {
-        startGame(lastSide, lastTimer);
+        resumeGame(std::make_unique<Game>(lastSide, lastTimer, PieceType::KING, lastBackRank));
     } else {
         emit menuRequested();
     }
+}
+
+void GamePage::showPosition(const int index)
+{
+    if (!game) {
+        return;
+    }
+
+    const int count = game->positionCount();
+    if (count == 0) {
+        return;
+    }
+
+    const int target = qBound(0, index, count - 1);
+
+    viewIndex = target == count - 1 ? -1 : target;
+    gameView->setPreview(viewIndex < 0 ? nullptr : &game->getPosition(target));
+
+    updateNavigation();
+}
+
+void GamePage::stepPosition(const int delta)
+{
+    if (!game) {
+        return;
+    }
+
+    const int current = viewIndex < 0 ? game->positionCount() - 1 : viewIndex;
+    showPosition(current + delta);
+}
+
+void GamePage::goLive()
+{
+    if (game) {
+        showPosition(game->positionCount() - 1);
+    }
+}
+
+void GamePage::updateNavigation()
+{
+    if (!game) {
+        return;
+    }
+
+    const int count = game->positionCount();
+    const int current = viewIndex < 0 ? count - 1 : viewIndex;
+
+    startButton->setEnabled(current > 0);
+    backButton->setEnabled(current > 0);
+    forwardButton->setEnabled(current < count - 1);
+    liveButton->setEnabled(current < count - 1);
+
+    navigationLabel->setText(viewIndex < 0
+        ? QString("Live")
+        : QString("Reviewing move %1 of %2").arg(current).arg(count - 1));
+
+    moveList->highlight(current - 1);
+}
+
+void GamePage::keyPressEvent(QKeyEvent* event)
+{
+    switch (event->key()) {
+        case Qt::Key_Left:  stepPosition(-1); return;
+        case Qt::Key_Right: stepPosition(1);  return;
+        case Qt::Key_Home:  showPosition(0);  return;
+        case Qt::Key_End:   goLive();         return;
+        default: break;
+    }
+
+    QWidget::keyPressEvent(event);
 }
 
 void GamePage::onBoardChanged()
@@ -221,6 +327,7 @@ void GamePage::onBoardChanged()
 
     refreshHistory();
     refreshPanels();
+    goLive();
 
     if (game && game->isOver()) {
         clockTimer->stop();
@@ -250,6 +357,7 @@ void GamePage::handlePendingPromotion()
     gameView->update();
     refreshHistory();
     refreshPanels();
+    goLive();
 }
 
 void GamePage::refreshHistory()

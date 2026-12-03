@@ -8,6 +8,7 @@
 
 #include "GamePage.h"
 
+class QCheckBox;
 class QComboBox;
 class QRadioButton;
 class QPushButton;
@@ -26,6 +27,7 @@ private:
     QRadioButton* randomRadio{};
     QRadioButton* whiteRadio{};
     QRadioButton* blackRadio{};
+    QCheckBox* chess960Check{};
     QPushButton* startButton{};
     QPushButton* loadButton{};
 

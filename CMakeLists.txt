@@ -39,6 +39,7 @@ add_executable(chess MACOSX_BUNDLE
         pieces/King.cpp
         game/Game.cpp
         game/Timer.h
+        game/Setup.h
         game/Side.h
         game/Side.cpp
         game/Game.h

@@ -19,9 +19,13 @@ public:
     explicit MoveList(QWidget* parent = nullptr);
 
     void setHistory(const std::vector<MoveHistory>& history);
+    void highlight(int index);
     void clear();
 
     QSize sizeHint() const override;
+
+signals:
+    void moveSelected(int index);
 
 private:
     static QString describe(const MoveHistory& move);

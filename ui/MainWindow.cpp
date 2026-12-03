@@ -6,6 +6,7 @@
 #include <QVBoxLayout>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QCheckBox>
 #include <QComboBox>
 #include <QRadioButton>
 #include <QPushButton>
@@ -130,6 +131,8 @@ void MainWindow::setupWelcomePage()
     timerCombo->addItem("10 minutes", static_cast<int>(Timer::TEN));
     timerCombo->addItem("No limit", static_cast<int>(Timer::NONE));
 
+    chess960Check = new QCheckBox("Chess 960");
+
     startButton = new QPushButton("Start Game");
     loadButton = new QPushButton("Load game");
 
@@ -138,6 +141,7 @@ void MainWindow::setupWelcomePage()
     layout->addLayout(sideLayout);
     layout->addWidget(timerLabel);
     layout->addWidget(timerCombo);
+    layout->addWidget(chess960Check);
     layout->addWidget(startButton);
     layout->addWidget(loadButton);
 
@@ -157,7 +161,11 @@ void MainWindow::setupWelcomePage()
         Timer timer =
             static_cast<Timer>(timerCombo->currentData().toInt());
 
-        gamePage->startGame(side, timer);
+        const Setup setup = chess960Check->isChecked()
+            ? Setup::CHESS960
+            : Setup::STANDARD;
+
+        gamePage->startGame(side, timer, setup);
 
         pages->setCurrentWidget(gamePage);
     });

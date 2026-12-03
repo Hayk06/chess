@@ -7,6 +7,7 @@
 
 #include <iostream>
 #include <algorithm>
+#include <random>
 #include <set>
 
 #include "../pieces/PieceFactory.h"
@@ -17,8 +18,66 @@
 #include "../pieces/Knight.h"
 #include "../pieces/Queen.h"
 
-Game::Game(const Side side, const Timer timer, const PieceType main) {
+namespace {
+
+constexpr int queenSideKingCol = 2;
+constexpr int queenSideRookCol = 3;
+constexpr int kingSideKingCol = boardSize - 2;
+constexpr int kingSideRookCol = boardSize - 3;
+
+std::string standardBackRank() {
+    return "RNBQKBNR";
+}
+
+std::vector<int> freeFiles(const std::string& rank) {
+    std::vector<int> files;
+    for (int col = 0; col < boardSize; ++col) {
+        if (rank[col] == '.') {
+            files.push_back(col);
+        }
+    }
+    return files;
+}
+
+std::string randomBackRank() {
+    static std::mt19937 engine{ std::random_device{}() };
+
+    std::string rank(boardSize, '.');
+
+    const auto place = [&rank](const char piece, const std::vector<int>& files) {
+        std::uniform_int_distribution<size_t> pick(0, files.size() - 1);
+        rank[files[pick(engine)]] = piece;
+    };
+
+    std::vector<int> dark;
+    std::vector<int> light;
+    for (int col = 0; col < boardSize; ++col) {
+        (col % 2 == 0 ? dark : light).push_back(col);
+    }
+
+    place('B', dark);
+    place('B', light);
+    place('Q', freeFiles(rank));
+    place('N', freeFiles(rank));
+    place('N', freeFiles(rank));
+
+    const std::vector<int> rest = freeFiles(rank);
+    rank[rest[0]] = 'R';
+    rank[rest[1]] = 'K';
+    rank[rest[2]] = 'R';
+
+    return rank;
+}
+
+}
+
+Game::Game(const Side side, const Timer timer, const PieceType main, const Setup setup)
+    : Game(side, timer, main,
+           setup == Setup::CHESS960 ? randomBackRank() : standardBackRank()) {}
+
+Game::Game(const Side side, const Timer timer, const PieceType main, std::string backRank) {
     const Board start;
+    this->backRank = std::move(backRank);
     this->board = start;
     this->side = side;
     this->currentTurn = Color::WHITE;
@@ -33,38 +92,26 @@ Game::Game(const Side side, const Timer timer, const PieceType main) {
     this->timed = timer != Timer::NONE;
 
     initBoard();
+    positions.push_back(board);
     initAttackFields();
     board.print();
 }
 
 void Game::initBoard() {
+    if (backRank.size() != static_cast<size_t>(boardSize)) {
+        backRank = standardBackRank();
+    }
+
     for (int i = 0; i < Board::size; i++) {
         board.squares[1][i].piece = std::make_unique<Pawn>(Color::BLACK);
         board.squares[6][i].piece = std::make_unique<Pawn>(Color::WHITE);
     }
-    board.squares[0][0].piece = std::make_unique<Rook>(Color::BLACK);
-    board.squares[0][7].piece = std::make_unique<Rook>(Color::BLACK);
 
-    board.squares[7][0].piece = std::make_unique<Rook>(Color::WHITE);
-    board.squares[7][7].piece = std::make_unique<Rook>(Color::WHITE);
-
-    board.squares[0][1].piece = std::make_unique<Knight>(Color::BLACK);
-    board.squares[0][6].piece = std::make_unique<Knight>(Color::BLACK);
-
-    board.squares[7][1].piece = std::make_unique<Knight>(Color::WHITE);
-    board.squares[7][6].piece = std::make_unique<Knight>(Color::WHITE);
-
-    board.squares[0][2].piece = std::make_unique<Bishop>(Color::BLACK);
-    board.squares[0][5].piece = std::make_unique<Bishop>(Color::BLACK);
-
-    board.squares[7][2].piece = std::make_unique<Bishop>(Color::WHITE);
-    board.squares[7][5].piece = std::make_unique<Bishop>(Color::WHITE);
-
-    board.squares[0][3].piece = std::make_unique<Queen>(Color::BLACK);
-    board.squares[0][4].piece = std::make_unique<King>(Color::BLACK);
-
-    board.squares[7][3].piece = std::make_unique<Queen>(Color::WHITE);
-    board.squares[7][4].piece = std::make_unique<King>(Color::WHITE);
+    for (int col = 0; col < boardSize; ++col) {
+        const PieceType type = typeForLetter(backRank[col]);
+        board.squares[0][col].piece = createPiece(type, Color::BLACK);
+        board.squares[7][col].piece = createPiece(type, Color::WHITE);
+    }
 
     for (int i = 0; i < boardSize; i++) {
         for (int j = 0; j < boardSize; j++) {
@@ -259,7 +306,8 @@ void Game::move(const Position from, const Position to) {
     if (castle) {
         std::unique_ptr<Piece> rook =
             std::move(board.squares[castle->rookFrom.row][castle->rookFrom.col].piece);
-        board.squares[to.row][to.col].piece = std::move(source);
+        std::unique_ptr<Piece> king = std::move(source);
+        board.squares[castle->kingTo.row][castle->kingTo.col].piece = std::move(king);
         board.squares[castle->rookTo.row][castle->rookTo.col].piece = std::move(rook);
         castlingRights.erase(castle->rookFrom);
     } else {
@@ -280,6 +328,7 @@ void Game::move(const Position from, const Position to) {
         return;
     }
 
+    positions.push_back(board);
     changeTurn();
 }
 
@@ -303,6 +352,7 @@ void Game::completePromotion(const PieceType type) {
     }
 
     pendingPromotion = {};
+    positions.push_back(board);
     changeTurn();
 }
 
@@ -395,10 +445,6 @@ bool Game::attackPositionCheck(Position position) {
 std::vector<Position> Game::filterMoves(const Piece* piece, const Position from) {
     std::vector<Position> moves = piece->moves(board, from);
 
-    for (const CastleMove& option : castleOptions(piece, from)) {
-        moves.push_back(option.kingTo);
-    }
-
     if (enPassantCapture(piece, from, enPassant).row >= 0) {
         moves.push_back(enPassant);
     }
@@ -406,6 +452,14 @@ std::vector<Position> Game::filterMoves(const Piece* piece, const Position from)
     std::erase_if(moves, [this, piece, from](const Position& to) {
         return leavesMainAttacked(from, to, enPassantCapture(piece, from, to));
     });
+
+    for (const CastleMove& option : castleOptions(piece, from)) {
+        moves.push_back(option.rookFrom);
+
+        if (castleUsesKingTo(from, option)) {
+            moves.push_back(option.kingTo);
+        }
+    }
 
     return moves;
 }
@@ -433,24 +487,20 @@ std::vector<CastleMove> Game::castleOptions(const Piece* piece, const Position f
             continue;
         }
 
-        const int step = col < from.col ? -1 : 1;
-        const Position kingTo{ from.row, from.col + 2 * step };
-        const Position rookTo{ from.row, from.col + step };
+        const bool queenSide = col < from.col;
+        const CastleMove option{
+            { from.row, queenSide ? queenSideKingCol : kingSideKingCol },
+            rookFrom,
+            { from.row, queenSide ? queenSideRookCol : kingSideRookCol }
+        };
 
-        if (kingTo.col < 0 || kingTo.col >= boardSize) {
+        if (!castleSquaresFree(from, option) ||
+            !castleKingPathSafe(from, option.kingTo) ||
+            castleLeavesMainAttacked(from, option)) {
             continue;
         }
 
-        const Piece* landing = board.squares[kingTo.row][kingTo.col].piece.get();
-        if (landing && landing != rook) {
-            continue;
-        }
-
-        if (!castlePathClear(from, rookFrom) || !castleKingPathSafe(from, kingTo)) {
-            continue;
-        }
-
-        options.push_back({ kingTo, rookFrom, rookTo });
+        options.push_back(option);
     }
 
     return options;
@@ -484,25 +534,45 @@ Position Game::enPassantCapture(const Piece* piece, const Position from, const P
 
 std::optional<CastleMove> Game::castleFor(const Piece* piece, const Position from, const Position to) {
     for (const CastleMove& option : castleOptions(piece, from)) {
-        if (option.kingTo == to) {
+        if (option.rookFrom == to || (castleUsesKingTo(from, option) && option.kingTo == to)) {
             return option;
         }
     }
     return std::nullopt;
 }
 
-bool Game::castlePathClear(const Position from, const Position rookFrom) const {
-    const int step = rookFrom.col > from.col ? 1 : -1;
+bool Game::castleUsesKingTo(const Position from, const CastleMove& option) const {
+    const int shift = option.kingTo.col - from.col;
+    return shift >= 2 || shift <= -2;
+}
 
-    for (int col = from.col + step; col != rookFrom.col; col += step) {
-        if (!board.squares[from.row][col].isEmpty()) {
-            return false;
+bool Game::castleSquaresFree(const Position from, const CastleMove& option) const {
+    const Piece* king = board.squares[from.row][from.col].piece.get();
+    const Piece* rook = board.squares[option.rookFrom.row][option.rookFrom.col].piece.get();
+
+    const auto blocked = [&](const int first, const int last) {
+        const int step = first <= last ? 1 : -1;
+
+        for (int col = first; ; col += step) {
+            const Piece* occupant = board.squares[from.row][col].piece.get();
+            if (occupant && occupant != king && occupant != rook) {
+                return true;
+            }
+            if (col == last) {
+                return false;
+            }
         }
-    }
-    return true;
+    };
+
+    return !blocked(from.col, option.kingTo.col) &&
+           !blocked(option.rookFrom.col, option.rookTo.col);
 }
 
 bool Game::castleKingPathSafe(const Position from, const Position kingTo) {
+    if (kingTo.col == from.col) {
+        return true;
+    }
+
     const int step = kingTo.col > from.col ? 1 : -1;
 
     for (int col = from.col + step; col != kingTo.col; col += step) {
@@ -511,6 +581,36 @@ bool Game::castleKingPathSafe(const Position from, const Position kingTo) {
         }
     }
     return true;
+}
+
+bool Game::castleLeavesMainAttacked(const Position from, const CastleMove& option) {
+    std::unique_ptr<Piece>& kingSquare = board.squares[from.row][from.col].piece;
+    std::unique_ptr<Piece>& rookSquare = board.squares[option.rookFrom.row][option.rookFrom.col].piece;
+    std::unique_ptr<Piece>& kingLanding = board.squares[option.kingTo.row][option.kingTo.col].piece;
+    std::unique_ptr<Piece>& rookLanding = board.squares[option.rookTo.row][option.rookTo.col].piece;
+
+    std::unique_ptr<Piece> king = std::move(kingSquare);
+    std::unique_ptr<Piece> rook = std::move(rookSquare);
+    std::unique_ptr<Piece> onKingTo = std::move(kingLanding);
+    std::unique_ptr<Piece> onRookTo = std::move(rookLanding);
+
+    const Color mover = king ? king->color : Color::NONE;
+
+    kingLanding = std::move(king);
+    rookLanding = std::move(rook);
+
+    const std::set<Position> enemyAttacks =
+        calcAttackFields(mover == Color::WHITE ? Color::BLACK : Color::WHITE);
+    const bool attacked = enemyAttacks.count(option.kingTo) > 0;
+
+    king = std::move(kingLanding);
+    rook = std::move(rookLanding);
+    kingLanding = std::move(onKingTo);
+    rookLanding = std::move(onRookTo);
+    kingSquare = std::move(king);
+    rookSquare = std::move(rook);
+
+    return attacked;
 }
 
 Position Game::findMain(const Color color) const {
@@ -584,6 +684,21 @@ Side& Game::player(const Color color) {
 }
 
 Timer Game::getTimer() const { return timer; }
+const std::string& Game::getBackRank() const { return backRank; }
+
+int Game::positionCount() const {
+    return static_cast<int>(positions.size());
+}
+
+const Board& Game::getPosition(const int index) const {
+    if (index < 0) {
+        return positions.front();
+    }
+    if (index >= static_cast<int>(positions.size())) {
+        return positions.back();
+    }
+    return positions[index];
+}
 PieceType Game::getMainType() const { return main; }
 
 GameResult Game::getResult() const { return result; }

@@ -6,6 +6,7 @@
 #define CHESS_GAME_H
 
 #include "Side.h"
+#include "Setup.h"
 #include "Timer.h"
 #include "../board/Board.h"
 #include "../board/Position.h"
@@ -34,7 +35,10 @@ struct CastleMove {
 
 class Game {
     public:
-        Game(const Side side, const Timer timer , const PieceType main);
+        Game(const Side side, const Timer timer , const PieceType main,
+             const Setup setup = Setup::STANDARD);
+        Game(const Side side, const Timer timer , const PieceType main,
+             std::string backRank);
         void initBoard();
 
 
@@ -61,6 +65,10 @@ class Game {
 
         Timer getTimer() const;
         PieceType getMainType() const;
+        const std::string& getBackRank() const;
+
+        int positionCount() const;
+        const Board& getPosition(int index) const;
 
         GameResult getResult() const;
         Color getWinner() const;
@@ -78,12 +86,12 @@ class Game {
         std::map<Color, u_int64_t> attacks;
         PieceType main;
         Timer timer = Timer::FIVE;
-
-        //todo add a piece member called main for king switch?
+        std::string backRank;
 
         Position selectedSquare;
         std::vector<Position> selectedTargets;
         std::vector<MoveHistory> history;
+        std::vector<Board> positions;
         Color currentTurn;
         Position checkedMain;
         Position pendingPromotion;
@@ -114,8 +122,10 @@ class Game {
         void initCastlingRights();
         std::vector<CastleMove> castleOptions(const Piece* piece, Position from);
         std::optional<CastleMove> castleFor(const Piece* piece, Position from, Position to);
-        bool castlePathClear(Position from, Position rookFrom) const;
+        bool castleSquaresFree(Position from, const CastleMove& option) const;
         bool castleKingPathSafe(Position from, Position kingTo);
+        bool castleLeavesMainAttacked(Position from, const CastleMove& option);
+        bool castleUsesKingTo(Position from, const CastleMove& option) const;
         Position enPassantCapture(const Piece* piece, Position from, Position to) const;
         void markMainPieces();
         Position findMain(Color color) const;

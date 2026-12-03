@@ -11,21 +11,6 @@
 
 namespace {
 
-constexpr char pieceLetters[] = ".PNBRQK";
-
-char letterFor(const PieceType type) {
-    return pieceLetters[static_cast<int>(type)];
-}
-
-PieceType typeFor(const char letter) {
-    for (int i = 0; i <= static_cast<int>(PieceType::KING); ++i) {
-        if (pieceLetters[i] == letter) {
-            return static_cast<PieceType>(i);
-        }
-    }
-    return PieceType::NONE;
-}
-
 Position squareFor(const Board& board, const std::string& name) {
     for (int row = 0; row < boardSize; ++row) {
         for (int col = 0; col < boardSize; ++col) {
@@ -45,10 +30,11 @@ bool GameFile::save(const Game& game, const std::string& path) {
         return false;
     }
 
-    file << "chess 1\n";
+    file << "chess 2\n";
     file << "side " << (game.getSide().getColor() == Color::BLACK ? "black" : "white") << "\n";
     file << "timer " << static_cast<int>(game.getTimer()) << "\n";
     file << "main " << letterFor(game.getMainType()) << "\n";
+    file << "rank " << game.getBackRank() << "\n";
     file << "clock " << game.getPlayer(Color::WHITE).getRemaining().count()
          << " " << game.getPlayer(Color::BLACK).getRemaining().count() << "\n";
 
@@ -68,7 +54,7 @@ std::unique_ptr<Game> GameFile::load(const std::string& path) {
     std::string key;
     int version = 0;
 
-    if (!(file >> key >> version) || key != "chess" || version != 1) {
+    if (!(file >> key >> version) || key != "chess" || version != 2) {
         return nullptr;
     }
 
@@ -87,13 +73,19 @@ std::unique_ptr<Game> GameFile::load(const std::string& path) {
         return nullptr;
     }
 
+    std::string backRank;
+    if (!(file >> key >> backRank) || key != "rank" ||
+        backRank.size() != static_cast<size_t>(boardSize)) {
+        return nullptr;
+    }
+
     long long whiteClock = 0;
     long long blackClock = 0;
     if (!(file >> key >> whiteClock >> blackClock) || key != "clock") {
         return nullptr;
     }
 
-    const PieceType mainType = typeFor(mainLetter);
+    const PieceType mainType = typeForLetter(mainLetter);
     if (mainType == PieceType::NONE) {
         return nullptr;
     }
@@ -101,7 +93,7 @@ std::unique_ptr<Game> GameFile::load(const std::string& path) {
     Side side;
     side.setColor(colorName == "black" ? Color::BLACK : Color::WHITE);
 
-    auto game = std::make_unique<Game>(side, static_cast<Timer>(minutes), mainType);
+    auto game = std::make_unique<Game>(side, static_cast<Timer>(minutes), mainType, backRank);
 
     std::string from;
     std::string to;
@@ -125,7 +117,7 @@ std::unique_ptr<Game> GameFile::load(const std::string& path) {
         }
 
         if (game->getPendingPromotion().row >= 0) {
-            game->completePromotion(typeFor(promotion));
+            game->completePromotion(typeForLetter(promotion));
         }
     }
 
